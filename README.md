@@ -30,8 +30,10 @@ INMET A701 + Gold do pipeline → Gold da validação → Dashboard Databricks A
 |---|---|
 | **Landing** | Uma captura por pedido, com a resposta original, parâmetros, horário da coleta e checksum SHA-256. |
 | **Bronze** | Um arquivo por linha. O mesmo notebook é parametrizado por fonte, com checkpoints separados para GFS e ERA5. |
-| **Silver** | Uma linha por fonte, local, modelo, rodada e hora válida. O `MERGE` aceita versões mais novas. As regras conferem identidade, integridade, cobertura e unicidade. Precipitação ausente fica nula. |
+| **Silver** | Uma linha por fonte, local, modelo, rodada e hora válida. As regras conferem identidade, integridade, cobertura e unicidade. Precipitação ausente fica nula. |
 | **Gold** | Simulação por turno e prazo, indicadores de desempenho e, na validação separada, a comparação com o INMET. |
+
+**Versão da Silver.** Como as respostas do Open-Meteo não trazem um timestamp de revisão por linha, o pipeline usa `coletado_em`, a data e hora UTC da coleta gravada no JSON da landing. Para uma chave existente, o `MERGE` só atualiza a linha se `nova.coletado_em > atual.coletado_em`. No modo `snapshot`, a reexecução lê os mesmos arquivos e mantém o timestamp da coleta original.
 
 A primeira execução processou **32 arquivos**, inseriu **2.952 linhas horárias na Silver** e publicou **60 avaliações** na Gold, duas para cada dia. No replay da mesma captura, as duas Bronze inseriram **zero linhas**, o `MERGE` da Silver afetou **zero linhas** e a Gold reproduziu os indicadores. As cinco tarefas do pipeline passaram nas duas execuções.
 
