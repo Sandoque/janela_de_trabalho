@@ -1,0 +1,104 @@
+# Janela de Trabalho — previsão de chuva para planejar serviços externos
+
+Um projeto de engenharia de dados no **Databricks Free Edition** que simula quando manter ou reagendar um turno de trabalho ao ar livre. O lakehouse compara duas decisões, **na véspera (D−1)** ou **dois dias antes (D−2)**, usando previsões horárias do GFS. A avaliação usa tanto a reanálise ERA5 quanto a chuva medida pelo INMET.
+
+O estudo de caso cobre **São Paulo em setembro de 2026**, no turno **das 8h às 12h**, com reagendamento simulado quando a previsão atinge **2 mm no turno**.
+
+## O que acontece quando a referência muda?
+
+A estação automática **A701, Mirante de Santana**, e o ERA5 classificaram o turno de maneira diferente em **4 dos 29 dias comparáveis**. A estação mediu **60,0 mm** nesses turnos, enquanto o ERA5 estimou **24,9 mm**. A avaliação usa as mesmas datas para as duas referências. Em 15/09, faltou uma medição da estação no turno.
+
+| Referência | Prazo | Reagendamentos corretos | Reagendamentos desnecessários | Turnos mantidos com chuva ≥ 2 mm |
+|---|---|---:|---:|---:|
+| ERA5 | D−1 | 0 | 4 | 6 |
+| ERA5 | D−2 | 0 | 1 | 6 |
+| INMET A701 | D−1 | 2 | 2 | 6 |
+| INMET A701 | D−2 | 1 | 0 | 7 |
+
+**Em 11/09**, D−1 previa **2,3 mm** e levaria ao reagendamento. O ERA5 estimou **0,0 mm**, classificando a decisão como falso alarme. O INMET mediu **2,8 mm**, classificando a mesma decisão como acerto. D−2 previa **0,8 mm** e manteria o turno, o que é acerto pelo ERA5 e falha pelo INMET.
+
+Com a estação como referência, decidir em D−2 teria evitado **dois reagendamentos desnecessários** em relação a D−1, ao custo de manter **um turno chuvoso a mais**. O resultado é do recorte estudado. O ERA5 descreve uma célula de grade e a estação mede a chuva em um ponto.
+
+## Pipeline e reexecução
+
+```text
+Open-Meteo → Landing → Auto Loader (Bronze) → MERGE + qualidade (Silver) → Gold
+INMET A701 + Gold do pipeline → Gold da validação → Dashboard Databricks AI/BI
+```
+
+| Etapa | O que entrega |
+|---|---|
+| **Landing** | Uma captura por pedido, com a resposta original, parâmetros, horário da coleta e checksum SHA-256. |
+| **Bronze** | Um arquivo por linha. O mesmo notebook é parametrizado por fonte, com checkpoints separados para GFS e ERA5. |
+| **Silver** | Uma linha por fonte, local, modelo, rodada e hora válida. O `MERGE` aceita versões mais novas. As regras conferem identidade, integridade, cobertura e unicidade. Precipitação ausente fica nula. |
+| **Gold** | Simulação por turno e prazo, indicadores de desempenho e, na validação separada, a comparação com o INMET. |
+
+A primeira execução processou **32 arquivos**, inseriu **2.952 linhas horárias na Silver** e publicou **60 avaliações** na Gold, duas para cada dia. No replay da mesma captura, as duas Bronze inseriram **zero linhas**, o `MERGE` da Silver afetou **zero linhas** e a Gold reproduziu os indicadores. As cinco tarefas do pipeline passaram nas duas execuções.
+
+## Fontes e regra da simulação
+
+- **GFS via Open-Meteo Single Runs.** A previsão de cada prazo usa uma única rodada, inicializada às 00h UTC no dia escolhido. A decisão simulada é às 8h de Brasília. A disponibilidade da rodada até esse horário é uma premissa baseada no atraso típico de publicação. [Documentação da Single Runs API](https://open-meteo.com/en/docs/single-runs-api)
+- **ERA5 via Open-Meteo Historical Weather.** Referência em grade para os mesmos horários. O campo de precipitação é o acumulado da hora anterior. Assim, o turno das 8h às 12h soma as quatro leituras marcadas das 9h às 12h locais. [Documentação da Historical Weather API](https://open-meteo.com/en/docs/historical-weather-api)
+- **INMET A701.** A estação automática São Paulo–Mirante de Santana, código WMO 86910, é a referência observada. Foram usadas as medições horárias do arquivo oficial de 2026 com corte em 30/11. [Dados históricos do INMET](https://portal.inmet.gov.br/dadoshistoricos/) · [Identificação da estação](https://portal.inmet.gov.br/uploads/notastecnicas/Nota_frio_SP20230110_VM_2.pdf#page=2)
+
+## Como executar no Databricks Free Edition
+
+Use o Databricks CLI com um perfil OAuth para o workspace. O catálogo padrão é `janela_de_trabalho`. A identidade precisa de acesso para criar os schemas e volumes do projeto e usar o SQL Warehouse `Serverless Starter Warehouse`. Para usar outro warehouse, passe `--var "warehouse_dashboard=<id-do-warehouse>"` nos comandos do bundle.
+
+```powershell
+git clone https://github.com/Sandoque/janela_de_trabalho.git
+cd janela_de_trabalho
+databricks auth login --profile lab
+databricks bundle validate --profile lab --target dev --strict
+databricks bundle deploy --profile lab --target dev
+databricks bundle run janela_de_trabalho --profile lab --target dev
+```
+
+O [notebook de conectividade](notebooks/00_validar_endpoints.py) testa os dois endpoints do Open-Meteo. Para reexecutar a captura gravada, mantenha o mesmo `captura_id` e use o modo `snapshot`.
+
+```powershell
+databricks bundle run janela_de_trabalho --profile lab --target dev --params modo=snapshot
+```
+
+O Job também aceita `catalogo`, `local_id`, `data_inicio`, `data_fim` e `limiar_mm`. O ponto disponível é `sp`, com recortes de 1 a 31 dias. Use um novo `captura_id` para uma coleta independente.
+
+### Captura local se o workspace estiver sem acesso à API
+
+Com Python 3.10 ou superior, gere a landing localmente e copie os JSONs para o volume do projeto, preservando a estrutura de pastas. O catálogo, o schema `bronze` e o volume `landing` precisam existir antes da cópia.
+
+```powershell
+python notebooks/janela.py --saida snapshots
+$capturas = (Resolve-Path -LiteralPath snapshots).Path
+$volume = 'dbfs:/Volumes/janela_de_trabalho/bronze/landing'
+Get-ChildItem -LiteralPath $capturas -Recurse -File -Filter '*.json' | ForEach-Object {
+    $relativo = $_.FullName.Substring($capturas.Length + 1).Replace('\', '/')
+    $pasta = $relativo.Substring(0, $relativo.LastIndexOf('/'))
+    databricks fs mkdir "$volume/$pasta" --profile lab
+    if ($LASTEXITCODE) { throw "Falha ao criar $pasta no volume." }
+    databricks fs cp $_.FullName "$volume/$relativo" --profile lab
+    if ($LASTEXITCODE) { throw "Falha ao copiar $relativo." }
+}
+databricks bundle run janela_de_trabalho --profile lab --target dev --params modo=snapshot
+```
+
+### Validação com INMET e dashboard
+
+1. Extraia o CSV da estação A701 do [ZIP oficial de 2026](https://portal.inmet.gov.br/dadoshistoricos/).
+2. Grave o CSV como `/Volumes/janela_de_trabalho/bronze/landing/inmet/A701/2026-ate-2026-11-30.csv`.
+3. Execute o [notebook de validação](notebooks/05_validar_inmet.py) depois do Job principal no recorte padrão de setembro.
+4. Abra o dashboard **Janela de Trabalho - INMET e ERA5** no workspace. O bundle instala a [definição do painel](dashboards/janela_de_trabalho.lvdash.json), que consulta as tabelas Gold de validação.
+
+### Consultas para conferir o resultado
+
+```sql
+SELECT dia, inmet_mm, era5_mm, gfs_d1_mm, gfs_d2_mm, fontes_concordam
+FROM janela_de_trabalho.gold.validacao_inmet_a701_por_turno
+WHERE dia = DATE '2026-09-11';
+
+SELECT avaliado, referencia, turnos, verdadeiros_positivos,
+       falsos_positivos, falsos_negativos, erro_absoluto_medio_mm
+FROM janela_de_trabalho.gold.validacao_inmet_a701_metricas
+ORDER BY referencia, avaliado;
+
+DESCRIBE HISTORY janela_de_trabalho.silver.precipitacao_horaria;
+```
