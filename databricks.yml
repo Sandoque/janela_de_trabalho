@@ -1,0 +1,79 @@
+bundle:
+  name: janela_de_trabalho
+
+variables:
+  catalogo:
+    description: Catálogo Unity Catalog do projeto
+    default: janela_de_trabalho
+  warehouse_dashboard:
+    description: SQL Warehouse para o dashboard de apresentação
+    lookup:
+      warehouse: Serverless Starter Warehouse
+
+sync:
+  exclude:
+    - dashboards/*.lvdash.json
+
+resources:
+  dashboards:
+    comparacao_referencias:
+      display_name: Janela de Trabalho - INMET e ERA5
+      file_path: ./dashboards/janela_de_trabalho.lvdash.json
+      warehouse_id: ${var.warehouse_dashboard}
+      dataset_catalog: ${var.catalogo}
+      dataset_schema: gold
+      embed_credentials: false
+  jobs:
+    janela_de_trabalho:
+      name: Janela de Trabalho - MVP
+      max_concurrent_runs: 1
+      performance_target: PERFORMANCE_OPTIMIZED
+      parameters:
+        - name: catalogo
+          default: ${var.catalogo}
+        - name: local_id
+          default: sp
+        - name: data_inicio
+          default: "2026-09-01"
+        - name: data_fim
+          default: "2026-09-30"
+        - name: captura_id
+          default: setembro_2026_v1
+        - name: limiar_mm
+          default: "2.000"
+        - name: modo
+          default: api
+      tasks:
+        - task_key: extrair
+          notebook_task:
+            notebook_path: ./notebooks/01_extrair.py
+        - task_key: bronze_previsao
+          depends_on:
+            - task_key: extrair
+          notebook_task:
+            notebook_path: ./notebooks/02_bronze.py
+            base_parameters:
+              fonte: previsao
+        - task_key: bronze_referencia
+          depends_on:
+            - task_key: extrair
+          notebook_task:
+            notebook_path: ./notebooks/02_bronze.py
+            base_parameters:
+              fonte: referencia
+        - task_key: silver
+          depends_on:
+            - task_key: bronze_previsao
+            - task_key: bronze_referencia
+          notebook_task:
+            notebook_path: ./notebooks/03_silver.py
+        - task_key: gold
+          depends_on:
+            - task_key: silver
+          notebook_task:
+            notebook_path: ./notebooks/04_gold.py
+
+targets:
+  dev:
+    default: true
+    mode: development
