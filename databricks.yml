@@ -5,8 +5,24 @@ variables:
   catalogo:
     description: Catálogo Unity Catalog do projeto
     default: janela_de_trabalho
+  warehouse_dashboard:
+    description: SQL Warehouse para o dashboard de apresentação
+    lookup:
+      warehouse: Serverless Starter Warehouse
+
+sync:
+  exclude:
+    - dashboards/*.lvdash.json
 
 resources:
+  dashboards:
+    comparacao_referencias:
+      display_name: Janela de Trabalho - INMET e ERA5
+      file_path: ./dashboards/janela_de_trabalho.lvdash.json
+      warehouse_id: ${var.warehouse_dashboard}
+      dataset_catalog: ${var.catalogo}
+      dataset_schema: gold
+      embed_credentials: false
   jobs:
     janela_de_trabalho:
       name: Janela de Trabalho - MVP

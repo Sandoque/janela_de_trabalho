@@ -1,0 +1,817 @@
+{
+  "datasets": [
+    {
+      "name": "cobertura",
+      "displayName": "Cobertura dos turnos",
+      "queryLines": [
+        "SELECT\n",
+        "    COUNT_IF(inmet_mm IS NOT NULL) AS comparaveis,\n",
+        "    COUNT_IF(NOT fontes_concordam) AS mudancas,\n",
+        "    COUNT_IF(inmet_atingiu_limiar) AS chuva_a701\n",
+        "FROM validacao_inmet_a701_por_turno"
+      ]
+    },
+    {
+      "name": "placar",
+      "displayName": "Decisões por prazo e referência",
+      "queryLines": [
+        "SELECT\n",
+        "    CASE avaliado WHEN 'GFS D-1' THEN 'D−1' ELSE 'D−2' END AS prazo,\n",
+        "    referencia,\n",
+        "    verdadeiros_positivos AS acertos,\n",
+        "    falsos_positivos AS falsos_alarmes,\n",
+        "    falsos_negativos AS turnos_perdidos\n",
+        "FROM validacao_inmet_a701_metricas\n",
+        "WHERE avaliado IN ('GFS D-1', 'GFS D-2')\n",
+        "  AND referencia IN ('ERA5', 'INMET A701')\n",
+        "ORDER BY prazo, referencia"
+      ]
+    },
+    {
+      "name": "classes",
+      "displayName": "Concordância entre as fontes",
+      "queryLines": [
+        "WITH contagem AS (\n",
+        "    SELECT\n",
+        "        COUNT_IF(inmet_atingiu_limiar AND era5_atingiu_limiar) AS ambos_acima,\n",
+        "        COUNT_IF(NOT inmet_atingiu_limiar AND NOT era5_atingiu_limiar) AS ambos_abaixo,\n",
+        "        COUNT_IF(inmet_atingiu_limiar AND NOT era5_atingiu_limiar) AS so_inmet,\n",
+        "        COUNT_IF(NOT inmet_atingiu_limiar AND era5_atingiu_limiar) AS so_era5\n",
+        "    FROM validacao_inmet_a701_por_turno\n",
+        "    WHERE inmet_mm IS NOT NULL\n",
+        ")\n",
+        "SELECT classe, turnos\n",
+        "FROM contagem\n",
+        "LATERAL VIEW STACK(4,\n",
+        "    'Ambos abaixo', ambos_abaixo,\n",
+        "    'Ambos ≥ 2 mm', ambos_acima,\n",
+        "    'Só INMET ≥ 2 mm', so_inmet,\n",
+        "    'Só ERA5 ≥ 2 mm', so_era5\n",
+        ") AS classe, turnos"
+      ]
+    },
+    {
+      "name": "acumulado",
+      "displayName": "Chuva acumulada nos turnos pareados",
+      "queryLines": [
+        "SELECT fonte, total_mm\n",
+        "FROM validacao_inmet_a701_metricas\n",
+        "LATERAL VIEW STACK(2,\n",
+        "    'INMET A701', total_referencia_mm,\n",
+        "    'ERA5', total_avaliado_mm\n",
+        ") AS fonte, total_mm\n",
+        "WHERE avaliado = 'ERA5' AND referencia = 'INMET A701'"
+      ]
+    },
+    {
+      "name": "divergencias",
+      "displayName": "Dias em que a avaliação mudou",
+      "queryLines": [
+        "SELECT\n",
+        "    DATE_FORMAT(dia, 'dd/MM') AS data_turno,\n",
+        "    era5_mm, inmet_mm, gfs_d1_mm, gfs_d2_mm,\n",
+        "    CASE\n",
+        "        WHEN gfs_d1_mm >= limiar_mm AND inmet_atingiu_limiar THEN 'Falso alarme → acerto'\n",
+        "        WHEN gfs_d1_mm >= limiar_mm THEN 'Acerto → falso alarme'\n",
+        "        WHEN inmet_atingiu_limiar THEN 'Acerto → falha'\n",
+        "        ELSE 'Falha → acerto'\n",
+        "    END AS avaliacao_d1,\n",
+        "    CASE\n",
+        "        WHEN gfs_d2_mm >= limiar_mm AND inmet_atingiu_limiar THEN 'Falso alarme → acerto'\n",
+        "        WHEN gfs_d2_mm >= limiar_mm THEN 'Acerto → falso alarme'\n",
+        "        WHEN inmet_atingiu_limiar THEN 'Acerto → falha'\n",
+        "        ELSE 'Falha → acerto'\n",
+        "    END AS avaliacao_d2\n",
+        "FROM validacao_inmet_a701_por_turno\n",
+        "WHERE NOT fontes_concordam\n",
+        "ORDER BY dia"
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "name": "comparacao",
+      "displayName": "Comparação",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layout": [
+        {
+          "widget": {
+            "name": "cabecalho",
+            "multilineTextboxSpec": {
+              "lines": [
+                "# A referência muda a avaliação da decisão\n",
+                "\n",
+                "São Paulo · setembro de 2026 · turno das 8h às 12h · reagendar com previsão de 2 mm ou mais"
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 12,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "comparaveis",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "cobertura",
+                  "fields": [
+                    {
+                      "name": "comparaveis",
+                      "expression": "`comparaveis`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "comparaveis"
+                }
+              },
+              "frame": {
+                "title": "Turnos comparáveis",
+                "showTitle": true,
+                "description": "15/09 excluído por uma hora ausente na estação",
+                "showDescription": true
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 2,
+            "width": 4,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "mudancas",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "cobertura",
+                  "fields": [
+                    {
+                      "name": "mudancas",
+                      "expression": "`mudancas`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "mudancas"
+                }
+              },
+              "frame": {
+                "title": "Turnos que mudaram de classe",
+                "showTitle": true,
+                "description": "INMET e ERA5 em lados opostos do limiar",
+                "showDescription": true
+              }
+            }
+          },
+          "position": {
+            "x": 4,
+            "y": 2,
+            "width": 4,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "chuva_a701",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "cobertura",
+                  "fields": [
+                    {
+                      "name": "chuva_a701",
+                      "expression": "`chuva_a701`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "chuva_a701"
+                }
+              },
+              "frame": {
+                "title": "Turnos com 2 mm ou mais",
+                "showTitle": true,
+                "description": "Medição na estação A701 · Mirante de Santana",
+                "showDescription": true
+              }
+            }
+          },
+          "position": {
+            "x": 8,
+            "y": 2,
+            "width": 4,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "introducao_placar",
+            "multilineTextboxSpec": {
+              "lines": [
+                "## Como o GFS se saiu em cada prazo"
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 4,
+            "width": 12,
+            "height": 1
+          }
+        },
+        {
+          "widget": {
+            "name": "acertos",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "placar",
+                  "fields": [
+                    {
+                      "name": "prazo",
+                      "expression": "`prazo`"
+                    },
+                    {
+                      "name": "referencia",
+                      "expression": "`referencia`"
+                    },
+                    {
+                      "name": "acertos",
+                      "expression": "`acertos`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "prazo",
+                  "displayName": "Prazo",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "custom-order",
+                      "orderedValues": [
+                        "D−1",
+                        "D−2"
+                      ]
+                    }
+                  },
+                  "axis": {
+                    "hideTitle": true
+                  }
+                },
+                "y": {
+                  "fieldName": "acertos",
+                  "displayName": "Turnos",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "format": {
+                    "type": "number-plain",
+                    "decimalPlaces": {
+                      "type": "exact",
+                      "places": 0
+                    }
+                  }
+                },
+                "color": {
+                  "fieldName": "referencia",
+                  "displayName": "Referência",
+                  "scale": {
+                    "type": "categorical",
+                    "mappings": [
+                      {
+                        "value": "ERA5",
+                        "color": "#5652A3"
+                      },
+                      {
+                        "value": "INMET A701",
+                        "color": "#13766C"
+                      }
+                    ]
+                  }
+                }
+              },
+              "mark": {
+                "layout": "group"
+              },
+              "frame": {
+                "title": "Reagendamentos corretos",
+                "showTitle": true,
+                "description": "A previsão e a referência atingiram 2 mm",
+                "showDescription": true
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 5,
+            "width": 4,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "falsos_alarmes",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "placar",
+                  "fields": [
+                    {
+                      "name": "prazo",
+                      "expression": "`prazo`"
+                    },
+                    {
+                      "name": "referencia",
+                      "expression": "`referencia`"
+                    },
+                    {
+                      "name": "falsos_alarmes",
+                      "expression": "`falsos_alarmes`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "prazo",
+                  "displayName": "Prazo",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "custom-order",
+                      "orderedValues": [
+                        "D−1",
+                        "D−2"
+                      ]
+                    }
+                  },
+                  "axis": {
+                    "hideTitle": true
+                  }
+                },
+                "y": {
+                  "fieldName": "falsos_alarmes",
+                  "displayName": "Turnos",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "format": {
+                    "type": "number-plain",
+                    "decimalPlaces": {
+                      "type": "exact",
+                      "places": 0
+                    }
+                  }
+                },
+                "color": {
+                  "fieldName": "referencia",
+                  "displayName": "Referência",
+                  "scale": {
+                    "type": "categorical",
+                    "mappings": [
+                      {
+                        "value": "ERA5",
+                        "color": "#5652A3"
+                      },
+                      {
+                        "value": "INMET A701",
+                        "color": "#13766C"
+                      }
+                    ]
+                  }
+                }
+              },
+              "mark": {
+                "layout": "group"
+              },
+              "frame": {
+                "title": "Reagendamentos desnecessários",
+                "showTitle": true,
+                "description": "A previsão atingiu 2 mm e a referência ficou abaixo",
+                "showDescription": true
+              }
+            }
+          },
+          "position": {
+            "x": 4,
+            "y": 5,
+            "width": 4,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "turnos_perdidos",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "placar",
+                  "fields": [
+                    {
+                      "name": "prazo",
+                      "expression": "`prazo`"
+                    },
+                    {
+                      "name": "referencia",
+                      "expression": "`referencia`"
+                    },
+                    {
+                      "name": "turnos_perdidos",
+                      "expression": "`turnos_perdidos`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "prazo",
+                  "displayName": "Prazo",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "custom-order",
+                      "orderedValues": [
+                        "D−1",
+                        "D−2"
+                      ]
+                    }
+                  },
+                  "axis": {
+                    "hideTitle": true
+                  }
+                },
+                "y": {
+                  "fieldName": "turnos_perdidos",
+                  "displayName": "Turnos",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "format": {
+                    "type": "number-plain",
+                    "decimalPlaces": {
+                      "type": "exact",
+                      "places": 0
+                    }
+                  }
+                },
+                "color": {
+                  "fieldName": "referencia",
+                  "displayName": "Referência",
+                  "scale": {
+                    "type": "categorical",
+                    "mappings": [
+                      {
+                        "value": "ERA5",
+                        "color": "#5652A3"
+                      },
+                      {
+                        "value": "INMET A701",
+                        "color": "#13766C"
+                      }
+                    ]
+                  }
+                }
+              },
+              "mark": {
+                "layout": "group"
+              },
+              "frame": {
+                "title": "Turnos com chuva mantidos",
+                "showTitle": true,
+                "description": "A previsão ficou abaixo de 2 mm e a referência atingiu",
+                "showDescription": true
+              }
+            }
+          },
+          "position": {
+            "x": 8,
+            "y": 5,
+            "width": 4,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "concordancia",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "classes",
+                  "fields": [
+                    {
+                      "name": "classe",
+                      "expression": "`classe`"
+                    },
+                    {
+                      "name": "turnos",
+                      "expression": "`turnos`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "turnos",
+                  "displayName": "Turnos",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "y": {
+                  "fieldName": "classe",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "custom-order",
+                      "orderedValues": [
+                        "Ambos abaixo",
+                        "Ambos ≥ 2 mm",
+                        "Só INMET ≥ 2 mm",
+                        "Só ERA5 ≥ 2 mm"
+                      ]
+                    }
+                  },
+                  "axis": {
+                    "hideTitle": true
+                  }
+                }
+              },
+              "frame": {
+                "title": "Concordância no limiar",
+                "showTitle": true,
+                "description": "A mesma amostra de 29 turnos",
+                "showDescription": true
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 10,
+            "width": 6,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "volume_pareado",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "acumulado",
+                  "fields": [
+                    {
+                      "name": "fonte",
+                      "expression": "`fonte`"
+                    },
+                    {
+                      "name": "total_mm",
+                      "expression": "`total_mm`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "fonte",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "custom-order",
+                      "orderedValues": [
+                        "ERA5",
+                        "INMET A701"
+                      ]
+                    }
+                  },
+                  "axis": {
+                    "hideTitle": true
+                  }
+                },
+                "y": {
+                  "fieldName": "total_mm",
+                  "displayName": "Chuva acumulada (mm)",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "color": {
+                  "fieldName": "fonte",
+                  "displayName": "Referência",
+                  "scale": {
+                    "type": "categorical",
+                    "mappings": [
+                      {
+                        "value": "ERA5",
+                        "color": "#5652A3"
+                      },
+                      {
+                        "value": "INMET A701",
+                        "color": "#13766C"
+                      }
+                    ]
+                  }
+                }
+              },
+              "frame": {
+                "title": "Chuva acumulada",
+                "showTitle": true,
+                "description": "Soma nos mesmos 29 turnos",
+                "showDescription": true
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 10,
+            "width": 6,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "dias_que_mudaram",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "divergencias",
+                  "fields": [
+                    {
+                      "name": "data_turno",
+                      "expression": "`data_turno`"
+                    },
+                    {
+                      "name": "era5_mm",
+                      "expression": "`era5_mm`"
+                    },
+                    {
+                      "name": "inmet_mm",
+                      "expression": "`inmet_mm`"
+                    },
+                    {
+                      "name": "gfs_d1_mm",
+                      "expression": "`gfs_d1_mm`"
+                    },
+                    {
+                      "name": "gfs_d2_mm",
+                      "expression": "`gfs_d2_mm`"
+                    },
+                    {
+                      "name": "avaliacao_d1",
+                      "expression": "`avaliacao_d1`"
+                    },
+                    {
+                      "name": "avaliacao_d2",
+                      "expression": "`avaliacao_d2`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "data_turno",
+                    "displayName": "Dia"
+                  },
+                  {
+                    "fieldName": "era5_mm",
+                    "displayName": "ERA5 (mm)"
+                  },
+                  {
+                    "fieldName": "inmet_mm",
+                    "displayName": "INMET (mm)"
+                  },
+                  {
+                    "fieldName": "gfs_d1_mm",
+                    "displayName": "GFS D−1 (mm)"
+                  },
+                  {
+                    "fieldName": "gfs_d2_mm",
+                    "displayName": "GFS D−2 (mm)"
+                  },
+                  {
+                    "fieldName": "avaliacao_d1",
+                    "displayName": "Avaliação D−1"
+                  },
+                  {
+                    "fieldName": "avaliacao_d2",
+                    "displayName": "Avaliação D−2"
+                  }
+                ]
+              },
+              "frame": {
+                "title": "Dias em que a avaliação mudou",
+                "showTitle": true,
+                "description": "Últimas colunas mostram a avaliação com ERA5 → avaliação com INMET.",
+                "showDescription": true
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 15,
+            "width": 12,
+            "height": 4
+          }
+        }
+      ]
+    }
+  ],
+  "uiSettings": {
+    "theme": {
+      "canvasBackgroundColor": {
+        "light": "#F3F5F8",
+        "dark": "#17202A"
+      },
+      "widgetBackgroundColor": {
+        "light": "#FFFFFF",
+        "dark": "#202B36"
+      },
+      "fontColor": {
+        "light": "#182735",
+        "dark": "#E6EFF4"
+      },
+      "selectionColor": {
+        "light": "#2869A6",
+        "dark": "#8CCAFF"
+      },
+      "visualizationColors": [
+        "#527899",
+        "#13766C",
+        "#5652A3",
+        "#C88347",
+        "#4A8C9A"
+      ],
+      "widgetHeaderAlignment": "LEFT"
+    }
+  }
+}
