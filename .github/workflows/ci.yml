@@ -1,0 +1,38 @@
+name: CI · Testes e Qualidade de Código
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+    branches: [main, dev]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Python ${{ matrix.python-version }}
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ['3.10', '3.12']
+    steps:
+      - name: Checkout do repositório
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Instalar uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: latest-known
+          require-checksums: true
+
+      - name: Sincronizar dependências
+        run: uv sync --locked --python ${{ matrix.python-version }}
+
+      - name: Verificar qualidade do código com Ruff
+        run: uv run --locked ruff check .
+
+      - name: Executar testes unitários e conferir cobertura
+        run: uv run --locked pytest --cov

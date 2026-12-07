@@ -7,7 +7,8 @@ import math
 import re
 import time
 from dataclasses import dataclass
-from datetime import date, datetime, time as hora, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
+from datetime import time as hora
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from urllib.error import HTTPError, URLError

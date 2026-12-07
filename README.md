@@ -1,5 +1,7 @@
 # Janela de Trabalho — previsão de chuva para planejar serviços externos
 
+[![CI · Testes e Qualidade de Código](https://github.com/Sandoque/janela_de_trabalho/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/Sandoque/janela_de_trabalho/actions/workflows/ci.yml)
+
 Um projeto de engenharia de dados no **Databricks Free Edition** que simula quando manter ou reagendar um turno de trabalho ao ar livre. O lakehouse compara duas decisões, **na véspera (D−1)** ou **dois dias antes (D−2)**, usando previsões horárias do GFS. A avaliação usa tanto a reanálise ERA5 quanto a chuva medida pelo INMET.
 
 O estudo de caso cobre **São Paulo em setembro de 2026**, no turno **das 8h às 12h**, com reagendamento simulado quando a previsão atinge **2 mm no turno**.
@@ -103,4 +105,14 @@ FROM janela_de_trabalho.gold.validacao_inmet_a701_metricas
 ORDER BY referencia, avaliado;
 
 DESCRIBE HISTORY janela_de_trabalho.silver.precipitacao_horaria;
+```
+
+## Testes e qualidade de código
+
+O GitHub Actions roda Ruff e pytest nos pushes e pull requests para `dev` e `main`, com Python 3.10 e 3.12. Os testes locais cobrem o planejamento das rodadas, a validação das respostas e a reexecução da landing com dados simulados. O mínimo de cobertura do módulo Python de extração é 60%. A execução integrada de Bronze, Silver e Gold é verificada no Job do Databricks.
+
+```powershell
+uv sync --locked --python 3.12
+uv run --locked ruff check .
+uv run --locked pytest --cov
 ```
