@@ -3,7 +3,6 @@ import json
 from urllib.parse import urlencode, urlsplit
 from urllib.request import urlopen
 
-
 base = {"latitude": -23.55, "longitude": -46.63, "hourly": "precipitation", "timezone": "GMT"}
 consultas = {
     "previsao": (
