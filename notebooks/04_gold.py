@@ -3,16 +3,19 @@ import json
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
-from janela import FUSO, MODELOS, identificador, planejar
+from consultas import consulta_horas
+from janela import FUSO, identificador, planejar
 
 dbutils.widgets.text("catalogo", "janela_de_trabalho")
 dbutils.widgets.text("local_id", "sp")
 dbutils.widgets.text("data_inicio", "2026-09-01")
 dbutils.widgets.text("data_fim", "2026-09-30")
+dbutils.widgets.text("captura_id", "setembro_2026_v1")
 dbutils.widgets.text("limiar_mm", "2.000")
 
 catalogo = identificador(dbutils.widgets.get("catalogo"))
 local_id = dbutils.widgets.get("local_id")
+captura_id = identificador(dbutils.widgets.get("captura_id"))
 inicio = date.fromisoformat(dbutils.widgets.get("data_inicio"))
 fim = date.fromisoformat(dbutils.widgets.get("data_fim"))
 planejar(local_id, inicio.isoformat(), fim.isoformat())
@@ -45,19 +48,7 @@ spark.sql(f"""
     SELECT *, explode(sequence(inicio_utc + INTERVAL 1 HOUR, fim_utc, INTERVAL 1 HOUR)) AS hora_valida_utc
     FROM horarios
 """)
-spark.sql(f"""
-    CREATE OR REPLACE TEMP VIEW janelas_horarias AS
-    SELECT j.*, prev.precipitacao_mm AS prevista_mm, ref.precipitacao_mm AS referencia_mm
-    FROM janelas_planejadas j
-    LEFT JOIN {silver} prev
-        ON prev.fonte = 'previsao' AND prev.local_id = '{local_id}'
-        AND prev.modelo = '{MODELOS["previsao"]}' AND prev.rodada_utc = j.rodada_utc
-        AND prev.hora_valida_utc = j.hora_valida_utc AND prev.qualidade = 'OK'
-    LEFT JOIN {silver} ref
-        ON ref.fonte = 'referencia' AND ref.local_id = '{local_id}'
-        AND ref.modelo = '{MODELOS["referencia"]}' AND ref.rodada_utc IS NULL
-        AND ref.hora_valida_utc = j.hora_valida_utc AND ref.qualidade = 'OK'
-""")
+spark.sql(f"CREATE OR REPLACE TEMP VIEW janelas_horarias AS {consulta_horas(silver, local_id, captura_id)}")
 spark.sql(f"""
     CREATE OR REPLACE TEMP VIEW janelas_simuladas AS
     WITH acumulados AS (
@@ -79,13 +70,13 @@ spark.sql(f"""
             END AS resultado
         FROM acumulados
     )
-    SELECT '{local_id}' AS local_id, *,
+    SELECT '{captura_id}' AS captura_id, '{local_id}' AS local_id, *,
         count_if(resultado <> 'SEM_COBERTURA') OVER (PARTITION BY dia) = 2 AS comparavel
     FROM classificadas
 """)
 spark.sql("""
     CREATE OR REPLACE TEMP VIEW janelas_metricas AS
-    SELECT local_id, dias_antecedencia, limiar_mm, min(dia) AS data_inicio, max(dia) AS data_fim,
+    SELECT captura_id, local_id, dias_antecedencia, limiar_mm, min(dia) AS data_inicio, max(dia) AS data_fim,
         count(*) AS janelas_planejadas,
         count_if(resultado <> 'SEM_COBERTURA') AS janelas_completas,
         count_if(resultado = 'SEM_COBERTURA') AS janelas_incompletas,
@@ -99,7 +90,7 @@ spark.sql("""
         sum(prevista_mm) FILTER (WHERE comparavel) AS soma_prevista_mm,
         sum(referencia_mm) FILTER (WHERE comparavel) AS soma_referencia_mm
     FROM janelas_simuladas
-    GROUP BY local_id, dias_antecedencia, limiar_mm
+    GROUP BY captura_id, local_id, dias_antecedencia, limiar_mm
 """)
 
 esperadas = 2 * ((fim - inicio).days + 1)
@@ -153,7 +144,7 @@ spark.sql(f"""
     AS SELECT * FROM janelas_metricas
 """)
 resultado = json.dumps(
-    {"janelas": checagem_janelas["janelas"], "horas_conferidas": checagem_horas,
+    {"captura_id": captura_id, "janelas": checagem_janelas["janelas"], "horas_conferidas": checagem_horas,
      "metricas": [linha.asDict() for linha in checagem_metricas]},
     default=str,
 )

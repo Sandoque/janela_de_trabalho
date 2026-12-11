@@ -3,6 +3,7 @@ import json
 
 from pyspark.sql import functions as F
 
+from consultas import CHAVE_HORARIA, condicao_merge_horario
 from janela import MODELOS, identificador, planejar
 
 dbutils.widgets.text("catalogo", "janela_de_trabalho")
@@ -113,7 +114,7 @@ placar_horas = {
     ).collect()
 }
 esperado = {fonte: sum(p.horas for p in pedidos if p.fonte == fonte) for fonte in MODELOS}
-duplicadas = horas.groupBy("fonte", "local_id", "modelo", "rodada_utc", "hora_valida_utc").count().where("count > 1").count()
+duplicadas = horas.groupBy(*CHAVE_HORARIA).count().where("count > 1").count()
 print(json.dumps({"horas": placar_horas, "esperado": esperado, "chaves_duplicadas": duplicadas}))
 if duplicadas or {fonte: dados["total"] for fonte, dados in placar_horas.items()} != esperado:
     raise RuntimeError("A Silver diverge da Bronze na expansão ou na unicidade das horas.")
@@ -134,17 +135,13 @@ spark.sql(f"""
         coletado_em TIMESTAMP NOT NULL COMMENT 'Versão por horário de captura da resposta em UTC',
         arquivo STRING NOT NULL COMMENT 'Arquivo da Bronze que sustenta a linha'
     ) USING DELTA
-    COMMENT 'Uma hora por fonte, local, modelo e rodada, quando aplicável'
+    COMMENT 'Uma hora por captura, fonte, local, modelo e rodada, quando aplicável'
 """)
 horas.createOrReplaceTempView("silver_carga")
 alteracoes = spark.sql(f"""
     MERGE INTO {tabela} AS atual
     USING silver_carga AS nova
-    ON atual.fonte = nova.fonte
-        AND atual.local_id = nova.local_id
-        AND atual.modelo = nova.modelo
-        AND atual.rodada_utc <=> nova.rodada_utc
-        AND atual.hora_valida_utc = nova.hora_valida_utc
+    ON {condicao_merge_horario()}
     WHEN MATCHED AND nova.coletado_em > atual.coletado_em THEN UPDATE SET *
     WHEN NOT MATCHED THEN INSERT *
 """).first().asDict()
