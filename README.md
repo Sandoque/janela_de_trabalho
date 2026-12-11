@@ -2,15 +2,25 @@
 
 [![CI · Testes e Qualidade de Código](https://github.com/Sandoque/janela_de_trabalho/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/Sandoque/janela_de_trabalho/actions/workflows/ci.yml)
 
-Um projeto de engenharia de dados no **Databricks Free Edition** que simula quando manter ou reagendar um turno de trabalho ao ar livre. O lakehouse compara duas decisões, **na véspera (D−1)** ou **dois dias antes (D−2)**, usando previsões horárias do GFS. A avaliação usa tanto a reanálise ERA5 quanto a chuva medida pelo INMET.
+**Para um serviço ao ar livre, vale decidir na véspera ou dois dias antes?** O Janela de Trabalho usa previsões horárias do GFS para simular a decisão de manter ou reagendar um turno. O pipeline roda no **Databricks Free Edition** e mede como a avaliação muda ao trocar a reanálise ERA5 pela chuva observada pelo INMET.
 
-O estudo de caso cobre **São Paulo em setembro de 2026**, no turno **das 8h às 12h**, com reagendamento simulado quando a previsão atinge **2 mm no turno**.
+**São Paulo · Setembro de 2026 · 8h às 12h · Reagendamento com previsão de 2 mm ou mais no turno**
 
-[Especificações e critérios de aceite](specs/README.md) · [Reproduzir o estudo sem Databricks](evidencias/setembro-2026/README.md) · [Abrir a definição do dashboard](dashboards/janela_de_trabalho.lvdash.json)
+[Dashboard no Databricks](https://dbc-4245573d-52c0.cloud.databricks.com/dashboardsv3/01f1f266df3710bbb6a6b58ba6f7f099/published?o=7474655193055102) · [Replay com as cinco tarefas verdes](https://dbc-4245573d-52c0.cloud.databricks.com/jobs/321445589413505/runs/162185557578736?o=7474655193055102) · [Reproduzir localmente](#reproduza-a-análise-sem-databricks) · [Especificações e critérios de aceite](specs/README.md)
 
-## O que acontece quando a referência muda?
+## Em 11/09, o mesmo reagendamento foi falso alarme e acerto
 
-A estação automática **A701, Mirante de Santana**, e o ERA5 classificaram o turno de maneira diferente em **4 dos 29 dias comparáveis**. A estação mediu **60,0 mm** nesses turnos, enquanto o ERA5 estimou **24,9 mm**. A avaliação usa as mesmas datas para as duas referências. Em 15/09, faltou uma medição da estação no turno.
+O ERA5 estimou **0,0 mm** no turno e a estação INMET A701 mediu **2,8 mm**. As duas referências avaliam as mesmas previsões e decisões simuladas.
+
+| Prazo | Previsão GFS | Decisão simulada | Avaliação pelo ERA5 | Avaliação pelo INMET |
+| --- | ---: | --- | --- | --- |
+| D−1 | 2,3 mm | Reagendar | Falso alarme | **Acerto** |
+| D−2 | 0,8 mm | Manter | Acerto | **Turno mantido com chuva** |
+
+As referências discordaram sobre o limiar de 2 mm em **4 dos 29 turnos comparáveis**. Nos mesmos 29 turnos, a estação mediu **60,0 mm** e o ERA5 estimou **24,9 mm**. O dia 15/09 ficou fora da comparação porque faltou uma medição do INMET. [Dados por turno](evidencias/setembro-2026/turnos.csv)
+
+<details>
+<summary>Ver o placar completo de D−1 e D−2</summary>
 
 | Referência | Prazo | Reagendamentos corretos | Reagendamentos desnecessários | Turnos mantidos com chuva ≥ 2 mm |
 |---|---|---:|---:|---:|
@@ -19,46 +29,70 @@ A estação automática **A701, Mirante de Santana**, e o ERA5 classificaram o t
 | INMET A701 | D−1 | 2 | 2 | 6 |
 | INMET A701 | D−2 | 1 | 0 | 7 |
 
-**Em 11/09**, D−1 previa **2,3 mm** e levaria ao reagendamento. O ERA5 estimou **0,0 mm**, classificando a decisão como falso alarme. O INMET mediu **2,8 mm**, classificando a mesma decisão como acerto. D−2 previa **0,8 mm** e manteria o turno, o que é acerto pelo ERA5 e falha pelo INMET.
+Pelo INMET, D−2 teria evitado dois reagendamentos desnecessários em relação a D−1 e deixado um turno chuvoso a mais na agenda.
 
-Com a estação como referência, decidir em D−2 teria evitado **dois reagendamentos desnecessários** em relação a D−1, ao custo de manter **um turno chuvoso a mais**. O resultado é do recorte estudado. O ERA5 descreve uma célula de grade e a estação mede a chuva em um ponto.
+</details>
 
-## Quando vale decidir na véspera?
+## Qual decisão custa menos?
 
-O painel compara D−1 e D−2 também com duas políticas simples, **sempre manter** e **sempre reagendar**. A perda simulada soma `reagendamentos desnecessários + r × turnos mantidos com chuva ≥ 2 mm`. O fator `r` é quanto custa perder um turno em relação a um reagendamento desnecessário. As duas referências usam os mesmos 29 turnos.
+Quando perder um turno custa o dobro de um reagendamento desnecessário, **D−1 e D−2 empatam pelo INMET**. Pelo ERA5, **sempre manter** tem a menor perda simulada.
 
-| Custo relativo `r` | Menor perda usando INMET A701 | Menor perda usando ERA5 |
+O painel compara quatro políticas, em quatro razões de custo e com duas referências, totalizando **32 cenários**. A perda simulada é `reagendamentos desnecessários + r × turnos mantidos com chuva ≥ 2 mm`. A razão `r` expressa quanto custa perder um turno em relação a um reagendamento desnecessário.
+
+| Custo relativo `r` | Menor perda pelo INMET A701 | Menor perda pelo ERA5 |
 |---:|---|---|
 | 1 | D−2 (7) | Sempre manter (6) |
 | 2 | D−1 e D−2 (14) | Sempre manter (12) |
 | 3 | D−1 (20) | Sempre manter (18) |
 | 4 | Sempre reagendar (21) | Sempre reagendar (23) |
 
-Com o INMET, o empate entre os dois prazos acontece em `r = 2`. Com o ERA5, **sempre manter** tem menos perdas que ambos os prazos em cada razão testada. A razão é hipotética e as políticas vencedoras são descritivas deste mês. Para calibrar uma regra operacional, seria preciso medir custos reais e testar em outros meses, locais e condições de chuva.
+O estudo usa custos hipotéticos e um mês de dados. O ERA5 descreve uma célula de grade e a estação mede chuva em um ponto. Uma regra operacional exigiria custos reais e validação em outros períodos, locais e condições de chuva.
+
+## Reproduza a análise sem Databricks
+
+Na raiz do repositório, com Python 3.10 ou superior, rode a comparação sobre o CSV versionado. Use `--razao 2` para isolar o cenário do empate. [Dados e instruções de reprodução](evidencias/setembro-2026/README.md)
 
 ```powershell
 python notebooks/politicas.py evidencias/setembro-2026/turnos.csv
 ```
 
-## Pipeline e reexecução
+## Do dado bruto ao dashboard
 
-```text
-Open-Meteo → Landing → Auto Loader (Bronze) → MERGE + qualidade (Silver) → Gold
-INMET A701 + Gold do pipeline → Gold da validação → Dashboard Databricks AI/BI
+```mermaid
+flowchart TB
+    subgraph pipeline["Pipeline de previsão e reanálise"]
+        direction LR
+        api["Open-Meteo"] --> landing["Landing"]
+        landing --> bronze["Bronze"]
+        bronze --> silver["Silver"]
+        silver --> gold["Gold"]
+    end
+
+    subgraph estudo["Validação e apresentação"]
+        direction LR
+        inmet["INMET A701"] --> comparacao["Gold de validação"]
+        comparacao --> painel["Dashboard AI/BI"]
+    end
+
+    pipeline --> estudo
 ```
 
 | Etapa | O que entrega |
-|---|---|
-| **Landing** | Uma captura por pedido, com a resposta original, parâmetros, horário da coleta e checksum SHA-256. |
-| **Bronze** | Um arquivo por linha. O mesmo notebook é parametrizado por fonte, com checkpoints separados para GFS e ERA5. |
-| **Silver** | Uma linha por captura, fonte, local, modelo, rodada e hora válida. As regras conferem identidade, integridade, cobertura e unicidade. Precipitação ausente fica nula. |
-| **Gold** | Simulação por turno e prazo para a captura escolhida. A validação separada publica o desempenho frente ao INMET e a sensibilidade às razões de custos. |
+| --- | --- |
+| [Landing e Bronze](specs/ingestao.md) | A Landing guarda a resposta original, parâmetros, hora da coleta e SHA-256. A Bronze lê um arquivo por linha com Auto Loader e checkpoints por fonte. |
+| [Silver](specs/transformacao.md) | Uma linha por captura, fonte, local, modelo, rodada e hora válida. As regras conferem integridade, cobertura e unicidade e classificam a precipitação. |
+| [Gold](specs/gold.md) | Avaliação por turno e prazo, com somas reconciliadas com a Silver. Uma [validação separada](specs/validacao-inmet.md) acrescenta o INMET e os cenários de custo que alimentam o painel. |
 
-**Versão da Silver.** Como as respostas do Open-Meteo não trazem um timestamp de revisão por linha, o pipeline usa `coletado_em`, a data e hora UTC da coleta gravada no JSON da landing. Para uma chave existente dentro da mesma captura, o `MERGE` só atualiza a linha se `nova.coletado_em > atual.coletado_em`. A Gold filtra previsões e ERA5 pelo `captura_id` pedido. No modo `snapshot`, a reexecução lê os mesmos arquivos com o timestamp original. Para recuperar uma captura antiga cujas linhas já tinham sido substituídas na Silver, reexecute o Job com seu `captura_id` e o recorte original. A Gold publica o último recorte executado e identifica a captura em cada linha.
+**Chave e versão.** Como o Open-Meteo não informa a revisão por linha, a Silver usa `coletado_em`, o horário UTC gravado na Landing. Dentro da mesma captura, o `MERGE` só atualiza uma chave se `nova.coletado_em > atual.coletado_em`. O modo `snapshot` preserva o horário original dos arquivos. A Gold lê GFS e ERA5 da captura solicitada e publica o último recorte executado com o respectivo `captura_id`.
 
-A primeira execução processou **32 arquivos**, inseriu **2.952 linhas horárias na Silver** e publicou **60 avaliações** na Gold, duas para cada dia. No replay da mesma captura, as duas Bronze inseriram **zero linhas**, o `MERGE` da Silver afetou **zero linhas** e a Gold reproduziu os indicadores. Veja os [IDs dos runs e os resultados por tarefa](evidencias/setembro-2026/README.md#execuções-no-databricks).
+## Evidências da reexecução
 
-O output da Silver inclui `qualidade_por_regra`, com a quantidade avaliada, as violações e o tratamento de cada regra. Veja o [placar da captura de setembro](evidencias/setembro-2026/README.md#placar-de-qualidade-da-silver).
+| O que foi conferido | Resultado na captura `setembro_2026_v1` |
+| --- | --- |
+| Execução do bundle | **5 de 5 tarefas verdes**, 32 arquivos reutilizados e zero arquivos novos na Bronze. [Replay no Databricks](https://dbc-4245573d-52c0.cloud.databricks.com/jobs/321445589413505/runs/162185557578736?o=7474655193055102) |
+| Idempotência da Silver | **2.952 linhas inseridas na carga original** e **zero linhas afetadas no replay**. [Histórico e métricas por tarefa](evidencias/setembro-2026/README.md#execuções-no-databricks) |
+| Qualidade da Silver | **12 regras** com contagem e tratamento. As 31 horas GFS sem valor foram marcadas como `AUSENTE`. As outras 11 regras registraram zero violações. [Placar por regra](evidencias/setembro-2026/README.md#placar-de-qualidade-da-silver) |
+| Reprodução da Gold | **60 avaliações**, duas por dia, com 240 horários conferidos e os mesmos indicadores do replay anterior. [Critérios de aceite](specs/testes.md#execuções-no-databricks) |
 
 ## Fontes e regra da simulação
 
@@ -82,7 +116,7 @@ databricks bundle run janela_de_trabalho --profile lab --target dev
 O [notebook de conectividade](notebooks/00_validar_endpoints.py) testa os dois endpoints do Open-Meteo. Para reexecutar a captura gravada, mantenha o mesmo `captura_id` e use o modo `snapshot`.
 
 ```powershell
-databricks bundle run janela_de_trabalho --profile lab --target dev --params modo=snapshot
+databricks bundle run janela_de_trabalho --profile lab --target dev --params 'modo=snapshot,captura_id=setembro_2026_v1'
 ```
 
 O Job também aceita `catalogo`, `local_id`, `data_inicio`, `data_fim` e `limiar_mm`. O ponto disponível é `sp`, com recortes de 1 a 31 dias. Use um novo `captura_id` para uma coleta independente.
@@ -135,7 +169,7 @@ DESCRIBE HISTORY janela_de_trabalho.silver.precipitacao_horaria;
 
 ## Testes e qualidade de código
 
-O GitHub Actions roda Ruff e pytest nos pushes e pull requests para `dev` e `main`, com Python 3.10 e 3.12. Os testes locais cobrem planejamento das rodadas, validação das respostas, replay da landing e análise de decisão sobre a amostra publicada. O mínimo de cobertura dos módulos Python de extração e análise é 60%. A [matriz de aceite](specs/testes.md#critério-por-tipo-de-verificação) associa cada etapa aos testes locais e às execuções do Databricks.
+O GitHub Actions roda Ruff e pytest em Python 3.10 e 3.12. Na execução da `main` que acompanha o replay documentado, passaram **20 testes**, com **84,38% de cobertura**. O mínimo de cobertura dos módulos Python de extração e análise é 60%. [CI da main](https://github.com/Sandoque/janela_de_trabalho/actions/runs/48782770446) · [Matriz de aceite](specs/testes.md#critério-por-tipo-de-verificação)
 
 ```powershell
 uv sync --locked --python 3.12
