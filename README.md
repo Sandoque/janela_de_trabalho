@@ -6,7 +6,7 @@ Um projeto de engenharia de dados no **Databricks Free Edition** que simula quan
 
 O estudo de caso cobre **São Paulo em setembro de 2026**, no turno **das 8h às 12h**, com reagendamento simulado quando a previsão atinge **2 mm no turno**.
 
-[Reproduzir o estudo sem Databricks](evidencias/setembro-2026/README.md) · [Abrir a definição do dashboard](dashboards/janela_de_trabalho.lvdash.json)
+[Especificações e critérios de aceite](specs/README.md) · [Reproduzir o estudo sem Databricks](evidencias/setembro-2026/README.md) · [Abrir a definição do dashboard](dashboards/janela_de_trabalho.lvdash.json)
 
 ## O que acontece quando a referência muda?
 
@@ -133,7 +133,7 @@ DESCRIBE HISTORY janela_de_trabalho.silver.precipitacao_horaria;
 
 ## Testes e qualidade de código
 
-O GitHub Actions roda Ruff e pytest nos pushes e pull requests para `dev` e `main`, com Python 3.10 e 3.12. Os testes locais cobrem planejamento das rodadas, validação das respostas, replay da landing e análise de decisão sobre a amostra publicada. O mínimo de cobertura dos módulos Python de extração e análise é 60%. A execução integrada de Bronze, Silver e Gold é verificada no Job do Databricks.
+O GitHub Actions roda Ruff e pytest nos pushes e pull requests para `dev` e `main`, com Python 3.10 e 3.12. Os testes locais cobrem planejamento das rodadas, validação das respostas, replay da landing e análise de decisão sobre a amostra publicada. O mínimo de cobertura dos módulos Python de extração e análise é 60%. A [matriz de aceite](specs/testes.md#critério-por-tipo-de-verificação) associa cada etapa aos testes locais e às execuções do Databricks.
 
 ```powershell
 uv sync --locked --python 3.12
