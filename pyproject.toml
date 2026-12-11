@@ -15,7 +15,7 @@ testpaths = ["tests"]
 pythonpath = ["notebooks"]
 
 [tool.coverage.run]
-source = ["janela"]
+source = ["consultas", "janela", "politicas"]
 
 [tool.coverage.report]
 fail_under = 60
@@ -26,4 +26,4 @@ target-version = "py310"
 builtins = ["dbutils", "spark"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["janela"]
+known-first-party = ["consultas", "janela", "politicas"]

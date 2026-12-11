@@ -1,17 +1,19 @@
 # Databricks notebook source
 import csv
 import json
-import re
 from datetime import date, timedelta
 from decimal import Decimal
 from hashlib import sha256
 from io import StringIO
 from pathlib import Path
 
+from janela import identificador
+from politicas import comparar_politicas
+
 dbutils.widgets.text("catalogo", "janela_de_trabalho")
-catalogo = dbutils.widgets.get("catalogo")
-if not re.fullmatch(r"[a-z][a-z0-9_]{0,62}", catalogo):
-    raise ValueError("Nome de catálogo inválido.")
+dbutils.widgets.text("captura_id", "setembro_2026_v1")
+catalogo = identificador(dbutils.widgets.get("catalogo"))
+captura_id = identificador(dbutils.widgets.get("captura_id"))
 
 inicio, fim = date(2026, 9, 1), date(2026, 9, 30)
 dias = [inicio + timedelta(days=d) for d in range((fim - inicio).days + 1)]
@@ -19,6 +21,7 @@ horas_utc = ("1200", "1300", "1400", "1500")
 limiar = Decimal("2.000")
 arquivo = Path(f"/Volumes/{catalogo}/bronze/landing/inmet/A701/2026-ate-2026-11-30.csv")
 bruto = arquivo.read_bytes()
+sha256_estacao = sha256(bruto).hexdigest()
 
 linhas = csv.reader(StringIO(bruto.decode("cp1252")), delimiter=";")
 metadados = dict(next(linhas)[:2] for _ in range(8))
@@ -54,10 +57,10 @@ spark.conf.set("spark.sql.session.timeZone", "UTC")
 gold = f"`{catalogo}`.gold"
 spark.sql(f"""
     CREATE OR REPLACE TEMP VIEW gold_validacao_original AS
-    SELECT dia, dias_antecedencia, prevista_mm, referencia_mm, limiar_mm,
+    SELECT captura_id, dia, dias_antecedencia, prevista_mm, referencia_mm, limiar_mm,
         date_format(inicio_utc, 'HH:mm') AS inicio_utc, date_format(fim_utc, 'HH:mm') AS fim_utc
     FROM {gold}.simulacao_por_janela
-    WHERE local_id = 'sp' AND dia BETWEEN DATE '{inicio}' AND DATE '{fim}'
+    WHERE captura_id = '{captura_id}' AND local_id = 'sp' AND dia BETWEEN DATE '{inicio}' AND DATE '{fim}'
 """)
 checagem_gold = spark.sql(f"""
     SELECT count(*) AS linhas, count(DISTINCT dia, dias_antecedencia) AS chaves,
@@ -79,7 +82,8 @@ spark.sql(f"""
         FROM inmet_grade_validacao
         GROUP BY dia
     )
-    SELECT o.*, 'A701' AS estacao_id, cast({limiar} AS DECIMAL(12,3)) AS limiar_mm,
+    SELECT o.*, d1.captura_id, 'A701' AS estacao_id, '{sha256_estacao}' AS sha256_estacao,
+        cast({limiar} AS DECIMAL(12,3)) AS limiar_mm,
         d1.referencia_mm AS era5_mm, d1.prevista_mm AS gfs_d1_mm, d2.prevista_mm AS gfs_d2_mm,
         d1.referencia_mm >= {limiar} AS era5_atingiu_limiar,
         o.inmet_mm >= {limiar} AS inmet_atingiu_limiar,
@@ -93,7 +97,7 @@ spark.sql(f"""
 
 spark.sql(f"""
     CREATE OR REPLACE TEMP VIEW inmet_metricas AS
-    SELECT avaliado, referencia, count(*) AS turnos,
+    SELECT captura_id, avaliado, referencia, count(*) AS turnos,
         sum(avaliado_mm) AS total_avaliado_mm, sum(referencia_mm) AS total_referencia_mm,
         count_if(avaliado_mm >= {limiar} AND referencia_mm >= {limiar}) AS verdadeiros_positivos,
         count_if(avaliado_mm < {limiar} AND referencia_mm < {limiar}) AS verdadeiros_negativos,
@@ -110,7 +114,7 @@ spark.sql(f"""
         'GFS D-2', 'ERA5', gfs_d2_mm, era5_mm
     ) p AS avaliado, referencia, avaliado_mm, referencia_mm
     WHERE inmet_mm IS NOT NULL
-    GROUP BY avaliado, referencia
+    GROUP BY captura_id, avaliado, referencia
 """)
 
 turnos = [r.asDict() for r in spark.table("inmet_por_turno").orderBy("dia").collect()]
@@ -124,6 +128,24 @@ if (
 ):
     raise RuntimeError("Os resultados da validação não fecham na mesma amostra de turnos.")
 
+cenarios = comparar_politicas(turnos, limiar)
+erros_politicas = {
+    (c["referencia"], c["politica"], c["falsos_positivos"], c["falsos_negativos"], c["turnos"])
+    for c in cenarios if c["politica"] in ("D-1", "D-2")
+}
+erros_metricas = {
+    (m["referencia"], m["avaliado"][4:], m["falsos_positivos"], m["falsos_negativos"], m["turnos"])
+    for m in metricas if m["avaliado"].startswith("GFS ")
+}
+if erros_politicas != erros_metricas:
+    raise RuntimeError("A simulação de custo diverge da matriz de decisões da Gold.")
+
+spark.createDataFrame(
+    [{"captura_id": captura_id, **cenario} for cenario in cenarios],
+    "captura_id STRING, referencia STRING, razao_custos DECIMAL(12,3), politica STRING, "
+    "turnos INT, falsos_positivos INT, falsos_negativos INT, perda_relativa DECIMAL(12,3), menor_perda BOOLEAN",
+).createOrReplaceTempView("inmet_cenarios_custo")
+
 spark.sql(f"""
     CREATE OR REPLACE TABLE {gold}.validacao_inmet_a701_por_turno USING DELTA
     COMMENT 'Novos dados observados, ERA5 e previsões originais no turno das 8h às 12h em setembro de 2026'
@@ -134,9 +156,16 @@ spark.sql(f"""
     COMMENT 'Métricas do GFS e ERA5 sobre os mesmos turnos completos na A701, com limiar de 2 mm'
     AS SELECT * FROM inmet_metricas
 """)
+spark.sql(f"""
+    CREATE OR REPLACE TABLE {gold}.validacao_inmet_a701_cenarios_custo USING DELTA
+    COMMENT 'Perdas relativas por política, referência e razão de custos na mesma amostra pareada'
+    AS SELECT * FROM inmet_cenarios_custo
+""")
 dbutils.notebook.exit(json.dumps({
     "estacao": metadados["ESTACAO:"],
-    "sha256_estacao": sha256(bruto).hexdigest(),
+    "sha256_estacao": sha256_estacao,
+    "captura_id": captura_id,
     "turnos": turnos,
     "metricas": metricas,
+    "cenarios_custo": cenarios,
 }, default=str, ensure_ascii=False))
