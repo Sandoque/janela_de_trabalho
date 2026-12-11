@@ -8,6 +8,10 @@
 
 [Dashboard no Databricks](https://dbc-4245573d-52c0.cloud.databricks.com/dashboardsv3/01f1f266df3710bbb6a6b58ba6f7f099/published?o=7474655193055102) · [Replay com as cinco tarefas verdes](https://dbc-4245573d-52c0.cloud.databricks.com/jobs/321445589413505/runs/162185557578736?o=7474655193055102) · [Reproduzir localmente](#reproduza-a-análise-sem-databricks) · [Especificações e critérios de aceite](specs/README.md)
 
+![Dashboard do Databricks com 29 turnos comparáveis, quatro mudanças de classe e os resultados de D−1 e D−2 por referência](evidencias/setembro-2026/imagens/dashboard-visao-geral.png)
+
+*Visão geral do painel. A estação A701 atingiu o limiar de 2 mm em 8 dos 29 turnos comparáveis. Os gráficos mostram, por prazo e referência, quantos reagendamentos teriam sido corretos, quantos seriam desnecessários e quantos turnos seriam mantidos com chuva.*
+
 ## Em 11/09, o mesmo reagendamento foi falso alarme e acerto
 
 O ERA5 estimou **0,0 mm** no turno e a estação INMET A701 mediu **2,8 mm**. As duas referências avaliam as mesmas previsões e decisões simuladas.
@@ -17,7 +21,9 @@ O ERA5 estimou **0,0 mm** no turno e a estação INMET A701 mediu **2,8 mm**. As
 | D−1 | 2,3 mm | Reagendar | Falso alarme | **Acerto** |
 | D−2 | 0,8 mm | Manter | Acerto | **Turno mantido com chuva** |
 
-As referências discordaram sobre o limiar de 2 mm em **4 dos 29 turnos comparáveis**. Nos mesmos 29 turnos, a estação mediu **60,0 mm** e o ERA5 estimou **24,9 mm**. O dia 15/09 ficou fora da comparação porque faltou uma medição do INMET. [Dados por turno](evidencias/setembro-2026/turnos.csv)
+![Gráficos de concordância e chuva acumulada, com a tabela dos quatro dias em que a avaliação mudou, incluindo 11/09](evidencias/setembro-2026/imagens/dashboard-divergencias.png)
+
+As referências ficaram em lados opostos do limiar em **4 dos 29 turnos comparáveis**, listados na parte inferior do painel. Nos mesmos 29 turnos, a estação mediu **60,0 mm** e o ERA5 estimou **24,9 mm**. O dia 15/09 ficou fora da comparação porque faltou uma medição do INMET. [Dados por turno](evidencias/setembro-2026/turnos.csv)
 
 <details>
 <summary>Ver o placar completo de D−1 e D−2</summary>
@@ -87,12 +93,31 @@ flowchart TB
 
 ## Evidências da reexecução
 
+![Aba Graph do replay 162185557578736 no Databricks com as cinco tarefas concluídas e status geral Succeeded](evidencias/setembro-2026/imagens/databricks-replay.png)
+
+*Grafo do replay. A extração alimenta as duas tarefas Bronze em paralelo. A Silver reúne as duas saídas antes da publicação da Gold.*
+
 | O que foi conferido | Resultado na captura `setembro_2026_v1` |
 | --- | --- |
 | Execução do bundle | **5 de 5 tarefas verdes**, 32 arquivos reutilizados e zero arquivos novos na Bronze. [Replay no Databricks](https://dbc-4245573d-52c0.cloud.databricks.com/jobs/321445589413505/runs/162185557578736?o=7474655193055102) |
 | Idempotência da Silver | **2.952 linhas inseridas na carga original** e **zero linhas afetadas no replay**. [Histórico e métricas por tarefa](evidencias/setembro-2026/README.md#execuções-no-databricks) |
 | Qualidade da Silver | **12 regras** com contagem e tratamento. As 31 horas GFS sem valor foram marcadas como `AUSENTE`. As outras 11 regras registraram zero violações. [Placar por regra](evidencias/setembro-2026/README.md#placar-de-qualidade-da-silver) |
 | Reprodução da Gold | **60 avaliações**, duas por dia, com 240 horários conferidos e os mesmos indicadores do replay anterior. [Critérios de aceite](specs/testes.md#execuções-no-databricks) |
+
+<details>
+<summary>Ver os resumos da Silver gerados pelo Genie</summary>
+
+O Genie resumiu a saída da tarefa `silver` (`795368850848055`). Os valores abaixo foram conferidos no output original. [Abrir o replay no Databricks](https://dbc-4245573d-52c0.cloud.databricks.com/jobs/321445589413505/runs/162185557578736?o=7474655193055102)
+
+![Resumo do Genie para a regra de precipitação presente, com 2.952 horas avaliadas e 31 violações](evidencias/setembro-2026/imagens/genie-silver-qualidade.png)
+
+*Precipitação presente. As 31 horas sem valor permanecem na Silver com qualidade `AUSENTE` e `precipitacao_mm` nula.*
+
+![Resumo do Genie com as métricas zeradas do MERGE na Silver](evidencias/setembro-2026/imagens/genie-silver-merge.png)
+
+*Idempotência. O MERGE da reexecução teve zero linhas afetadas, inseridas, atualizadas ou excluídas.*
+
+</details>
 
 ## Fontes e regra da simulação
 
