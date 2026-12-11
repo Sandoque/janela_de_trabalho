@@ -1,5 +1,7 @@
 # Databricks notebook source
 import json
+from functools import reduce
+from operator import or_
 
 from pyspark.sql import functions as F
 
@@ -39,6 +41,15 @@ def ler_bronze(fonte):
     )
 
 
+def item_qualidade(unidade, avaliadas, violacoes, tratamento):
+    return {
+        "unidade": unidade,
+        "avaliadas": avaliadas,
+        "violacoes": violacoes,
+        "tratamento": tratamento,
+    }
+
+
 esperados = spark.createDataFrame(
     [
         (p.fonte, p.id, MODELOS[p.fonte], p.rodada, p.primeiro_horario.isoformat(timespec="minutes"), p.horas)
@@ -53,28 +64,45 @@ capturas = (
     .withColumn("dados", F.from_json("resposta", formato_resposta))
     .withColumn("versao", F.expr("try_cast(coletado_em AS TIMESTAMP)"))
 )
-valida = (
-    F.col("fonte").eqNullSafe(F.col("fonte_bronze"))
-    & F.col("local_id").eqNullSafe(F.lit(local_id))
-    & F.col("modelo").eqNullSafe(F.col("modelo_esperado"))
-    & F.col("rodada_utc").eqNullSafe(F.col("rodada_esperada"))
-    & F.col("versao").isNotNull()
-    & F.col("sha256").eqNullSafe(F.sha2("resposta", 256))
-    & F.col("n_horas").eqNullSafe(F.col("horas_esperadas"))
-    & F.size("dados.hourly.precipitation").eqNullSafe(F.col("horas_esperadas"))
-    & F.col("dados.utc_offset_seconds").eqNullSafe(F.lit(0))
-    & F.col("dados.hourly_units.precipitation").eqNullSafe(F.lit("mm"))
-    & F.col("dados.hourly.time").eqNullSafe(F.expr("""
+violacoes_captura = {
+    "identidade_captura": ~(
+        F.col("fonte").eqNullSafe(F.col("fonte_bronze"))
+        & F.col("local_id").eqNullSafe(F.lit(local_id))
+        & F.col("modelo").eqNullSafe(F.col("modelo_esperado"))
+        & F.col("rodada_utc").eqNullSafe(F.col("rodada_esperada"))
+    ),
+    "coletado_em_valido": F.col("versao").isNull(),
+    "sha256_resposta": F.col("sha256").isNull() | ~F.col("sha256").eqNullSafe(F.sha2("resposta", 256)),
+    "cardinalidade_precipitacao": ~(
+        F.col("n_horas").eqNullSafe(F.col("horas_esperadas"))
+        & F.size("dados.hourly.precipitation").eqNullSafe(F.col("horas_esperadas"))
+    ),
+    "fuso_utc": ~F.col("dados.utc_offset_seconds").eqNullSafe(F.lit(0)),
+    "unidade_mm": ~F.col("dados.hourly_units.precipitation").eqNullSafe(F.lit("mm")),
+    "grade_horaria": ~F.col("dados.hourly.time").eqNullSafe(F.expr("""
         transform(sequence(0, horas_esperadas - 1), h ->
             date_format(timestampadd(HOUR, h, cast(primeiro_esperado AS TIMESTAMP)), "yyyy-MM-dd'T'HH:mm"))
-    """))
-)
-placar_capturas = capturas.agg(
+    """)),
+}
+contagens_capturas = capturas.agg(
     F.count("*").alias("arquivos"),
     F.countDistinct("fonte_bronze", "pedido_id").alias("pedidos_distintos"),
-    F.count_if(~valida).alias("capturas_invalidas"),
+    F.count_if(reduce(or_, violacoes_captura.values())).alias("capturas_invalidas"),
+    *(F.count_if(violacao).alias(regra) for regra, violacao in violacoes_captura.items()),
 ).first().asDict()
-print(json.dumps(placar_capturas))
+placar_capturas = {
+    campo: contagens_capturas[campo] for campo in ("arquivos", "pedidos_distintos", "capturas_invalidas")
+}
+falhar = "Falhar antes do MERGE"
+qualidade_por_regra = {
+    regra: item_qualidade("arquivo", placar_capturas["arquivos"], contagens_capturas[regra], falhar)
+    for regra in violacoes_captura
+}
+print(json.dumps({
+    "capturas": placar_capturas,
+    "pedidos_esperados": len(pedidos),
+    "qualidade_por_regra": qualidade_por_regra,
+}, ensure_ascii=False))
 if (
     placar_capturas["capturas_invalidas"]
     or placar_capturas["arquivos"] != len(pedidos)
@@ -93,31 +121,66 @@ series = capturas.select(
 )
 horas = series.withColumn("hora", F.explode(F.arrays_zip("horarios", "valores")))
 valor = F.col("hora.valores")
+valor_decimal = F.expr("try_cast(hora.valores AS DECIMAL(12,3))")
+negativa = valor < 0
+nao_representavel = valor.isNotNull() & (F.isnan(valor) | valor_decimal.isNull())
 qualidade = (
     F.when(valor.isNull(), "AUSENTE")
-    .when(F.isnan(valor) | (valor < 0) | F.expr("try_cast(hora.valores AS DECIMAL(12,3)) IS NULL"), "INVALIDA")
+    .when(negativa | nao_representavel, "INVALIDA")
     .otherwise("OK")
 )
 horas = horas.select(
     "fonte", "local_id", "modelo", "rodada_utc",
     F.to_timestamp("hora.horarios").alias("hora_valida_utc"),
-    F.when(qualidade == "OK", F.expr("try_cast(hora.valores AS DECIMAL(12,3))")).alias("precipitacao_mm"),
+    F.when(qualidade == "OK", valor_decimal).alias("precipitacao_mm"),
     qualidade.alias("qualidade"),
     "latitude_grade", "longitude_grade", "captura_id", "coletado_em", "arquivo",
+    negativa.alias("chuva_negativa"),
+    nao_representavel.alias("chuva_nao_representavel"),
 )
+chave_incompleta = reduce(
+    or_,
+    (F.col(coluna).isNull() for coluna in CHAVE_HORARIA if coluna != "rodada_utc"),
+    (F.col("fonte") == "previsao") & F.col("rodada_utc").isNull(),
+)
+contagens_horas = horas.groupBy("fonte").agg(
+    F.count("*").alias("total"),
+    F.count_if(F.col("qualidade") == "AUSENTE").alias("ausentes"),
+    F.count_if(F.col("qualidade") == "INVALIDA").alias("invalidas"),
+    F.count_if(F.col("chuva_negativa")).alias("negativas"),
+    F.count_if(F.col("chuva_nao_representavel")).alias("nao_representaveis"),
+    F.count_if(chave_incompleta).alias("chaves_incompletas"),
+).collect()
 placar_horas = {
     linha.fonte: {"total": linha.total, "ausentes": linha.ausentes, "invalidas": linha.invalidas}
-    for linha in horas.groupBy("fonte").agg(
-        F.count("*").alias("total"),
-        F.count_if(F.col("qualidade") == "AUSENTE").alias("ausentes"),
-        F.count_if(F.col("qualidade") == "INVALIDA").alias("invalidas"),
-    ).collect()
+    for linha in contagens_horas
 }
 esperado = {fonte: sum(p.horas for p in pedidos if p.fonte == fonte) for fonte in MODELOS}
-duplicadas = horas.groupBy(*CHAVE_HORARIA).count().where("count > 1").count()
-print(json.dumps({"horas": placar_horas, "esperado": esperado, "chaves_duplicadas": duplicadas}))
-if duplicadas or {fonte: dados["total"] for fonte, dados in placar_horas.items()} != esperado:
-    raise RuntimeError("A Silver diverge da Bronze na expansão ou na unicidade das horas.")
+duplicidade = horas.groupBy(*CHAVE_HORARIA).count().where("count > 1").agg(
+    F.count("*").alias("chaves"),
+    F.coalesce(F.sum("count"), F.lit(0)).alias("linhas"),
+).first()
+total_horas = sum(linha.total for linha in contagens_horas)
+incompletas = sum(linha.chaves_incompletas for linha in contagens_horas)
+manter_invalida = "Manter a hora como INVALIDA com precipitacao_mm nula"
+qualidade_por_regra.update({
+    "chave_horaria_completa": item_qualidade("hora", total_horas, incompletas, falhar),
+    "chave_horaria_unica": item_qualidade("hora", total_horas, duplicidade.linhas, falhar),
+    "precipitacao_presente": item_qualidade(
+        "hora", total_horas, sum(linha.ausentes for linha in contagens_horas),
+        "Manter a hora como AUSENTE com precipitacao_mm nula",
+    ),
+    "precipitacao_nao_negativa": item_qualidade(
+        "hora", total_horas, sum(linha.negativas for linha in contagens_horas), manter_invalida,
+    ),
+    "precipitacao_representavel": item_qualidade(
+        "hora", total_horas, sum(linha.nao_representaveis for linha in contagens_horas), manter_invalida,
+    ),
+})
+resultado = {"capturas": placar_capturas, "horas": placar_horas, "qualidade_por_regra": qualidade_por_regra}
+print(json.dumps({**resultado, "esperado": esperado, "chaves_duplicadas": duplicidade.chaves}, ensure_ascii=False))
+if incompletas or duplicidade.linhas or {fonte: dados["total"] for fonte, dados in placar_horas.items()} != esperado:
+    raise RuntimeError("A Silver diverge da Bronze na expansão ou na chave das horas.")
 
 tabela = f"`{catalogo}`.silver.precipitacao_horaria"
 spark.sql(f"""
@@ -137,7 +200,7 @@ spark.sql(f"""
     ) USING DELTA
     COMMENT 'Uma hora por captura, fonte, local, modelo e rodada, quando aplicável'
 """)
-horas.createOrReplaceTempView("silver_carga")
+horas.drop("chuva_negativa", "chuva_nao_representavel").createOrReplaceTempView("silver_carga")
 alteracoes = spark.sql(f"""
     MERGE INTO {tabela} AS atual
     USING silver_carga AS nova
@@ -145,6 +208,6 @@ alteracoes = spark.sql(f"""
     WHEN MATCHED AND nova.coletado_em > atual.coletado_em THEN UPDATE SET *
     WHEN NOT MATCHED THEN INSERT *
 """).first().asDict()
-resultado = json.dumps({"capturas": placar_capturas, "horas": placar_horas, "merge": alteracoes})
-print(resultado)
-dbutils.notebook.exit(resultado)
+saida = json.dumps({**resultado, "merge": alteracoes}, ensure_ascii=False)
+print(saida)
+dbutils.notebook.exit(saida)

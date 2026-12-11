@@ -58,6 +58,8 @@ INMET A701 + Gold do pipeline → Gold da validação → Dashboard Databricks A
 
 A primeira execução processou **32 arquivos**, inseriu **2.952 linhas horárias na Silver** e publicou **60 avaliações** na Gold, duas para cada dia. No replay da mesma captura, as duas Bronze inseriram **zero linhas**, o `MERGE` da Silver afetou **zero linhas** e a Gold reproduziu os indicadores. Veja os [IDs dos runs e os resultados por tarefa](evidencias/setembro-2026/README.md#execuções-no-databricks).
 
+O output da Silver inclui `qualidade_por_regra`, com a quantidade avaliada, as violações e o tratamento de cada regra. Veja o [placar da captura de setembro](evidencias/setembro-2026/README.md#placar-de-qualidade-da-silver).
+
 ## Fontes e regra da simulação
 
 - **GFS via Open-Meteo Single Runs.** A previsão de cada prazo usa uma única rodada, inicializada às 00h UTC no dia escolhido. A decisão simulada é às 8h de Brasília. A disponibilidade da rodada até esse horário é uma premissa baseada no atraso típico de publicação. [Documentação da Single Runs API](https://open-meteo.com/en/docs/single-runs-api)
