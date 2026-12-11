@@ -16,17 +16,36 @@ O programa compara quatro políticas em cada referência e mantém os empates. O
 
 Os valores abaixo foram conferidos nos resultados das tarefas das execuções de 7 e 11 de dezembro de 2026. Os IDs permitem localizar as execuções no workspace do curso.
 
-| Evidência | Carga original `843602917634608` | Replay original `563326344786063` | Replay após atualização `384975076523518` |
-| --- | ---: | ---: | ---: |
-| Tarefas concluídas com sucesso | 5/5 | 5/5 | 5/5 |
-| Arquivos novos na Landing | 32 | 0 | 0 |
-| Arquivos reutilizados na Landing | 0 | 32 | 32 |
-| Arquivos novos na Bronze, GFS + ERA5 | 31 + 1 | 0 + 0 | 0 + 0 |
-| Silver, linhas inseridas | 2.952 | 0 | 0 |
-| Silver, linhas atualizadas | 0 | 0 | 0 |
-| Gold, avaliações por turno e prazo | 60 | 60 | 60 |
-| Gold, horários conferidos na grade | 240 | 240 | 240 |
+| Evidência | Carga original `843602917634608` | Replay original `563326344786063` | Replay após isolamento `384975076523518` | Replay com placar por regra `162185557578736` |
+| --- | ---: | ---: | ---: | ---: |
+| Tarefas concluídas com sucesso | 5/5 | 5/5 | 5/5 | 5/5 |
+| Arquivos novos na Landing | 32 | 0 | 0 | 0 |
+| Arquivos reutilizados na Landing | 0 | 32 | 32 | 32 |
+| Arquivos novos na Bronze, GFS + ERA5 | 31 + 1 | 0 + 0 | 0 + 0 | 0 + 0 |
+| Silver, linhas inseridas | 2.952 | 0 | 0 | 0 |
+| Silver, linhas atualizadas | 0 | 0 | 0 | 0 |
+| Gold, avaliações por turno e prazo | 60 | 60 | 60 | 60 |
+| Gold, horários conferidos na grade | 240 | 240 | 240 | 240 |
 
 Para consultar as métricas sem acesso ao histórico do Delta, abra o output da tarefa `silver` no run de replay. No workspace, a mesma prova também pode ser obtida pela consulta `DESCRIBE HISTORY janela_de_trabalho.silver.precipitacao_horaria` e pelas propriedades `numTargetRowsInserted` e `numTargetRowsUpdated` da operação `MERGE`.
 
 A execução de validação `288528864367186` publicou 32 linhas na Gold com quatro políticas, quatro razões de custo e duas referências. A consulta do dashboard foi conferida no SQL Warehouse e retornou oito combinações de referência e razão de custo, cada uma com 29 turnos comparáveis. No cenário de razão 2, D−1 e D−2 empataram com o INMET A701, enquanto sempre manter teve a menor perda simulada com o ERA5.
+
+## Placar de qualidade da Silver
+
+O replay de 11 de dezembro de 2026 reutilizou a captura `setembro_2026_v1`. As 31 horas sem valor são do GFS e correspondem ao instante de inicialização das rodadas. A Gold reproduziu os indicadores do replay anterior. Abra o output da tarefa `silver` e procure `qualidade_por_regra` e `merge`. [Replay com o placar](https://dbc-4245573d-52c0.cloud.databricks.com/jobs/321445589413505/runs/162185557578736?o=7474655193055102)
+
+| Regra | Avaliadas | Violações | Tratamento |
+| --- | ---: | ---: | --- |
+| Identidade da captura | 32 arquivos | 0 | Falhar antes do MERGE |
+| `coletado_em` válido | 32 arquivos | 0 | Falhar antes do MERGE |
+| SHA-256 da resposta | 32 arquivos | 0 | Falhar antes do MERGE |
+| Cardinalidade da precipitação | 32 arquivos | 0 | Falhar antes do MERGE |
+| Fuso UTC | 32 arquivos | 0 | Falhar antes do MERGE |
+| Unidade em milímetros | 32 arquivos | 0 | Falhar antes do MERGE |
+| Grade horária | 32 arquivos | 0 | Falhar antes do MERGE |
+| Chave horária completa | 2.952 horas | 0 | Falhar antes do MERGE |
+| Chave horária única | 2.952 horas | 0 | Falhar antes do MERGE |
+| Precipitação presente | 2.952 horas | **31** | Manter como `AUSENTE` com precipitação nula |
+| Precipitação não negativa | 2.952 horas | 0 | Manter como `INVALIDA` com precipitação nula |
+| Precipitação representável em `DECIMAL(12,3)` | 2.952 horas | 0 | Manter como `INVALIDA` com precipitação nula |
