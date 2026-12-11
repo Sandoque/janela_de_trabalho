@@ -86,6 +86,19 @@
         "WHERE NOT fontes_concordam\n",
         "ORDER BY dia"
       ]
+    },
+    {
+      "name": "menor_perda_por_cenario",
+      "displayName": "Políticas com menor perda simulada",
+      "queryLines": [
+        "SELECT referencia, razao_custos,\n",
+        "    concat_ws(', ', sort_array(collect_list(politica))) AS politicas,\n",
+        "    MIN(perda_relativa) AS perda_relativa, MAX(turnos) AS turnos\n",
+        "FROM validacao_inmet_a701_cenarios_custo\n",
+        "WHERE menor_perda\n",
+        "GROUP BY referencia, razao_custos\n",
+        "ORDER BY referencia, razao_custos"
+      ]
     }
   ],
   "pages": [
@@ -320,11 +333,11 @@
                     "mappings": [
                       {
                         "value": "ERA5",
-                        "color": "#5652A3"
+                        "color": "#8B5CF6"
                       },
                       {
                         "value": "INMET A701",
-                        "color": "#13766C"
+                        "color": "#14B8A6"
                       }
                     ]
                   }
@@ -417,11 +430,11 @@
                     "mappings": [
                       {
                         "value": "ERA5",
-                        "color": "#5652A3"
+                        "color": "#8B5CF6"
                       },
                       {
                         "value": "INMET A701",
-                        "color": "#13766C"
+                        "color": "#14B8A6"
                       }
                     ]
                   }
@@ -514,11 +527,11 @@
                     "mappings": [
                       {
                         "value": "ERA5",
-                        "color": "#5652A3"
+                        "color": "#8B5CF6"
                       },
                       {
                         "value": "INMET A701",
-                        "color": "#13766C"
+                        "color": "#14B8A6"
                       }
                     ]
                   }
@@ -666,11 +679,11 @@
                     "mappings": [
                       {
                         "value": "ERA5",
-                        "color": "#5652A3"
+                        "color": "#8B5CF6"
                       },
                       {
                         "value": "INMET A701",
-                        "color": "#13766C"
+                        "color": "#14B8A6"
                       }
                     ]
                   }
@@ -780,7 +793,99 @@
             "x": 0,
             "y": 15,
             "width": 12,
-            "height": 4
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "introducao_custo",
+            "multilineTextboxSpec": {
+              "lines": [
+                "## Quando compensa decidir em D−1 ou D−2?\n",
+                "\n",
+                "Um reagendamento desnecessário custa 1 unidade. A razão indica quanto custa manter um turno acima do limiar. A comparação inclui decidir pela previsão, sempre manter e sempre reagendar."
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 21,
+            "width": 12,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "menor_perda_por_cenario",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "menor_perda_por_cenario",
+                  "fields": [
+                    {
+                      "name": "referencia",
+                      "expression": "`referencia`"
+                    },
+                    {
+                      "name": "razao_custos",
+                      "expression": "`razao_custos`"
+                    },
+                    {
+                      "name": "politicas",
+                      "expression": "`politicas`"
+                    },
+                    {
+                      "name": "perda_relativa",
+                      "expression": "`perda_relativa`"
+                    },
+                    {
+                      "name": "turnos",
+                      "expression": "`turnos`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "referencia",
+                    "displayName": "Referência"
+                  },
+                  {
+                    "fieldName": "razao_custos",
+                    "displayName": "Custo de perder / custo de reagendar"
+                  },
+                  {
+                    "fieldName": "politicas",
+                    "displayName": "Política com menor perda"
+                  },
+                  {
+                    "fieldName": "perda_relativa",
+                    "displayName": "Perda relativa"
+                  },
+                  {
+                    "fieldName": "turnos",
+                    "displayName": "Turnos pareados"
+                  }
+                ]
+              },
+              "frame": {
+                "title": "Políticas com menor perda na mesma amostra",
+                "showTitle": true
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 23,
+            "width": 12,
+            "height": 6
           }
         }
       ]
@@ -789,27 +894,27 @@
   "uiSettings": {
     "theme": {
       "canvasBackgroundColor": {
-        "light": "#F3F5F8",
-        "dark": "#17202A"
+        "light": "#F6F7FB",
+        "dark": "#0F172A"
       },
       "widgetBackgroundColor": {
         "light": "#FFFFFF",
-        "dark": "#202B36"
+        "dark": "#1E293B"
       },
       "fontColor": {
-        "light": "#182735",
-        "dark": "#E6EFF4"
+        "light": "#0F172A",
+        "dark": "#E2E8F0"
       },
       "selectionColor": {
-        "light": "#2869A6",
+        "light": "#3B82F6",
         "dark": "#8CCAFF"
       },
       "visualizationColors": [
-        "#527899",
-        "#13766C",
-        "#5652A3",
-        "#C88347",
-        "#4A8C9A"
+        "#3B82F6",
+        "#8B5CF6",
+        "#14B8A6",
+        "#F59E0B",
+        "#0EA5E9"
       ],
       "widgetHeaderAlignment": "LEFT"
     }
