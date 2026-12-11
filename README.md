@@ -6,7 +6,9 @@
 
 **São Paulo · Setembro de 2026 · 8h às 12h · Reagendamento com previsão de 2 mm ou mais no turno**
 
-[Dashboard no Databricks](https://dbc-4245573d-52c0.cloud.databricks.com/dashboardsv3/01f1f266df3710bbb6a6b58ba6f7f099/published?o=7474655193055102) · [Replay com as cinco tarefas verdes](https://dbc-4245573d-52c0.cloud.databricks.com/jobs/321445589413505/runs/162185557578736?o=7474655193055102) · [Reproduzir localmente](#reproduza-a-análise-sem-databricks) · [Especificações e critérios de aceite](specs/README.md)
+[Prints do dashboard](#painel-do-databricks) · [Evidências da reexecução](#evidências-da-reexecução) · [Reproduzir localmente](#reproduza-a-análise-sem-databricks) · [Especificações e critérios de aceite](specs/README.md)
+
+## Painel do Databricks
 
 ![Dashboard do Databricks com 29 turnos comparáveis, quatro mudanças de classe e os resultados de D−1 e D−2 por referência](evidencias/setembro-2026/imagens/dashboard-visao-geral.png)
 
@@ -99,7 +101,7 @@ flowchart TB
 
 | O que foi conferido | Resultado na captura `setembro_2026_v1` |
 | --- | --- |
-| Execução do bundle | **5 de 5 tarefas verdes**, 32 arquivos reutilizados e zero arquivos novos na Bronze. [Replay no Databricks](https://dbc-4245573d-52c0.cloud.databricks.com/jobs/321445589413505/runs/162185557578736?o=7474655193055102) |
+| Execução do bundle | **5 de 5 tarefas verdes**, 32 arquivos reutilizados e zero arquivos novos na Bronze no replay `162185557578736`. |
 | Idempotência da Silver | **2.952 linhas inseridas na carga original** e **zero linhas afetadas no replay**. [Histórico e métricas por tarefa](evidencias/setembro-2026/README.md#execuções-no-databricks) |
 | Qualidade da Silver | **12 regras** com contagem e tratamento. As 31 horas GFS sem valor foram marcadas como `AUSENTE`. As outras 11 regras registraram zero violações. [Placar por regra](evidencias/setembro-2026/README.md#placar-de-qualidade-da-silver) |
 | Reprodução da Gold | **60 avaliações**, duas por dia, com 240 horários conferidos e os mesmos indicadores do replay anterior. [Critérios de aceite](specs/testes.md#execuções-no-databricks) |
@@ -107,7 +109,7 @@ flowchart TB
 <details>
 <summary>Ver os resumos da Silver gerados pelo Genie</summary>
 
-O Genie resumiu a saída da tarefa `silver` (`795368850848055`). Os valores abaixo foram conferidos no output original. [Abrir o replay no Databricks](https://dbc-4245573d-52c0.cloud.databricks.com/jobs/321445589413505/runs/162185557578736?o=7474655193055102)
+O Genie resumiu a saída da tarefa `silver` (`795368850848055`). Os valores abaixo foram conferidos no output original. [Contagens e tratamentos das 12 regras](evidencias/setembro-2026/README.md#placar-de-qualidade-da-silver)
 
 ![Resumo do Genie para a regra de precipitação presente, com 2.952 horas avaliadas e 31 violações](evidencias/setembro-2026/imagens/genie-silver-qualidade.png)
 

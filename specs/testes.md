@@ -24,15 +24,15 @@ Os testes de requisição em [test_janela.py](../tests/test_janela.py) também e
 
 ## Execuções no Databricks
 
-O [registro de setembro](../evidencias/setembro-2026/README.md#execuções-no-databricks) guarda os IDs e as contagens. Os links das execuções exigem acesso ao workspace.
+O [registro de setembro](../evidencias/setembro-2026/README.md#execuções-no-databricks) guarda as contagens e os IDs para localizar as execuções no workspace. Os prints, o placar e o CSV estão disponíveis no repositório.
 
 | Evidência | Onde conferir |
 | --- | --- |
 | Carga `843602917634608` e replay original `563326344786063` | [Histórico de cargas e replays](../evidencias/setembro-2026/README.md#execuções-no-databricks) |
-| Replay após isolar as capturas `384975076523518` | Outputs das cinco tarefas. Em `silver`, ver o bloco `merge` com inserções, atualizações e linhas afetadas iguais a zero. Em `gold`, ver 60 avaliações e 240 horários conferidos. [Abrir o replay](https://dbc-4245573d-52c0.cloud.databricks.com/jobs/321445589413505/runs/384975076523518?o=7474655193055102) |
+| Replay após isolar as capturas `384975076523518` | A Silver registrou zero linhas afetadas e a Gold conferiu 60 avaliações e 240 horários. [Comparação das execuções](../evidencias/setembro-2026/README.md#execuções-no-databricks) |
 | Replay com placar por regra `162185557578736` | O output de `silver` registra as 12 regras e o MERGE com zero linhas afetadas. As cinco tarefas ficaram verdes e o resultado da Gold foi igual ao do replay anterior. [Contagens e tratamentos](../evidencias/setembro-2026/README.md#placar-de-qualidade-da-silver) |
-| Validação INMET `288528864367186` | Output de `validar_inmet` com `captura_id`, hash da estação, 30 turnos, cinco pares de métricas e 32 cenários de custo. Os acumulados de 11/09 e a lacuna de 15/09 também estão no [CSV de turnos](../evidencias/setembro-2026/turnos.csv). [Abrir a validação](https://dbc-4245573d-52c0.cloud.databricks.com/?o=7474655193055102#job/508845531575076/run/288528864367186) |
-| Painel publicado | As seis consultas da [definição do painel](../dashboards/janela_de_trabalho.lvdash.json) foram conferidas no SQL Warehouse. A cobertura retornou 29 turnos e quatro mudanças de classe. A tabela de divergências incluiu 11/09 com a inversão esperada e a consulta de custos retornou oito combinações. As [consultas do README](../README.md#consultas-para-conferir-o-resultado) reproduzem o caso de 11/09, as métricas e os mínimos de custo. [Abrir o painel](https://dbc-4245573d-52c0.cloud.databricks.com/dashboardsv3/01f1f266df3710bbb6a6b58ba6f7f099/published?o=7474655193055102) |
+| Validação INMET `288528864367186` | Output de `validar_inmet` com `captura_id`, hash da estação, 30 turnos, cinco pares de métricas e 32 cenários de custo. Os acumulados de 11/09 e a lacuna de 15/09 também estão no [CSV de turnos](../evidencias/setembro-2026/turnos.csv). |
+| Painel publicado | As seis consultas da [definição do painel](../dashboards/janela_de_trabalho.lvdash.json) foram conferidas no SQL Warehouse. A cobertura retornou 29 turnos e quatro mudanças de classe. A tabela de divergências incluiu 11/09 com a inversão esperada e a consulta de custos retornou oito combinações. As [consultas do README](../README.md#consultas-para-conferir-o-resultado) reproduzem o caso de 11/09, as métricas e os mínimos de custo. [Ver os prints do painel](../README.md#painel-do-databricks) |
 
 Para repetir a prova integrada, executar o [Job no modo snapshot](../README.md#como-executar-no-databricks-free-edition) com `captura_id=setembro_2026_v1`. Conferir os resultados no output de cada tarefa. Em seguida, executar o [notebook de validação](../notebooks/05_validar_inmet.py) com a mesma captura. Para consultar métricas do Delta, usar `DESCRIBE HISTORY janela_de_trabalho.silver.precipitacao_horaria` e as propriedades `numTargetRowsInserted` e `numTargetRowsUpdated` do MERGE correspondente.
 
