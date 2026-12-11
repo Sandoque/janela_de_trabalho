@@ -33,7 +33,7 @@ A execução de validação `288528864367186` publicou 32 linhas na Gold com qua
 
 ## Placar de qualidade da Silver
 
-O replay de 11 de dezembro de 2026 reutilizou a captura `setembro_2026_v1`. As 31 horas sem valor são do GFS e correspondem ao instante de inicialização das rodadas. A Gold reproduziu os indicadores do replay anterior. Abra o output da tarefa `silver` e procure `qualidade_por_regra` e `merge`. [Replay com o placar](https://dbc-4245573d-52c0.cloud.databricks.com/jobs/321445589413505/runs/162185557578736?o=7474655193055102)
+O replay `162185557578736`, de 11 de dezembro de 2026, reutilizou a captura `setembro_2026_v1`. As 31 horas sem valor são do GFS e correspondem ao instante de inicialização das rodadas. A Gold reproduziu os indicadores do replay anterior. No workspace, o output da tarefa `silver` contém os blocos `qualidade_por_regra` e `merge`. [Print público do replay](imagens/databricks-replay.png)
 
 | Regra | Avaliadas | Violações | Tratamento |
 | --- | ---: | ---: | --- |
