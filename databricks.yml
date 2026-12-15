@@ -27,7 +27,7 @@ resources:
     janela_de_trabalho:
       name: Janela de Trabalho - MVP
       max_concurrent_runs: 1
-      performance_target: PERFORMANCE_OPTIMIZED
+      performance_target: STANDARD
       parameters:
         - name: catalogo
           default: ${var.catalogo}
